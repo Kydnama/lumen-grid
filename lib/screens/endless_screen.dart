@@ -1,0 +1,588 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import '../engine/game_controller.dart';
+import '../engine/level_generator.dart';
+import '../services/progress_store.dart';
+import '../services/sound_engine.dart';
+import '../theme/app_theme.dart';
+import '../widgets/how_to_play_sheet.dart';
+import '../widgets/laser_board.dart';
+
+class EndlessScreen extends StatefulWidget {
+  final ProgressStore progressStore;
+  final EndlessDifficulty initialDifficulty;
+
+  const EndlessScreen({
+    super.key,
+    required this.progressStore,
+    this.initialDifficulty = EndlessDifficulty.medium,
+  });
+
+  @override
+  State<EndlessScreen> createState() => _EndlessScreenState();
+}
+
+class _EndlessScreenState extends State<EndlessScreen> {
+  late EndlessDifficulty _difficulty;
+  late GameController _controller;
+  int _puzzleCounter = 1;
+  int _seedBase = DateTime.now().millisecondsSinceEpoch;
+  int _prevLitCount = 0;
+  Timer? _victoryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _difficulty = widget.initialDifficulty;
+    final first = LevelGenerator.generate(
+      difficulty: _difficulty,
+      seed: _seedBase + _puzzleCounter * 997,
+      puzzleNumber: _puzzleCounter,
+    );
+    _controller = GameController(first);
+    _prevLitCount = _controller.currentTrace.litTargetIds.length;
+    _controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    _victoryTimer?.cancel();
+    _controller.removeListener(_onControllerChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _hapticLight() {
+    if (widget.progressStore.hapticsEnabled) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  void _hapticHeavy() {
+    if (widget.progressStore.hapticsEnabled) {
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  void _loadNextPuzzle({bool skipped = false}) {
+    _victoryTimer?.cancel();
+    if (skipped) {
+      widget.progressStore.recordEndlessSkipped();
+    }
+    _puzzleCounter++;
+    _seedBase = DateTime.now().millisecondsSinceEpoch + _puzzleCounter * 3137;
+    final next = LevelGenerator.generate(
+      difficulty: _difficulty,
+      seed: _seedBase,
+      puzzleNumber: _puzzleCounter,
+    );
+    _controller.loadLevel(next);
+    _prevLitCount = _controller.currentTrace.litTargetIds.length;
+  }
+
+  void _switchDifficulty(EndlessDifficulty nextDifficulty) {
+    if (_difficulty == nextDifficulty) return;
+    _hapticLight();
+    setState(() {
+      _difficulty = nextDifficulty;
+    });
+    _loadNextPuzzle(skipped: false);
+  }
+
+  void _onControllerChanged() {
+    final litNow = _controller.currentTrace.litTargetIds.length;
+    if (litNow > _prevLitCount && !_controller.isSolved) {
+      SoundEngine.instance.playTargetLit();
+    }
+    _prevLitCount = litNow;
+
+    if (_controller.isSolved && !_controller.solvedNotified) {
+      _controller.markSolvedNotified();
+      _hapticHeavy();
+      SoundEngine.instance.playVictory();
+      final moves = _controller.moves;
+      final par = _controller.level.parMoves;
+
+      _victoryTimer?.cancel();
+      _victoryTimer = Timer(const Duration(milliseconds: 460), () async {
+        if (!mounted) return;
+        await widget.progressStore.recordEndlessSolved();
+        if (!mounted) return;
+        final stars = ProgressStore.computeStars(moves, par);
+        _showSolvedDialog(moves: moves, parMoves: par, stars: stars);
+      });
+    }
+  }
+
+  void _showSolvedDialog({
+    required int moves,
+    required int parMoves,
+    required int stars,
+  }) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+          decoration: BoxDecoration(
+            color: AppTheme.bgCard,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(
+              color: AppTheme.emerald.withValues(alpha: 0.6),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.emerald.withValues(alpha: 0.22),
+                blurRadius: 30,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'СЕРИЯ: ${widget.progressStore.endlessCurrentStreak} 🔥',
+                style: const TextStyle(
+                  color: AppTheme.gold,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                stars == 3 ? 'Безупречно!' : 'Головоломка решена!',
+                style: const TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(3, (i) {
+                  final earned = i < stars;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: Icon(
+                      earned ? Icons.star_rounded : Icons.star_outline_rounded,
+                      size: i == 1 ? 46 : 36,
+                      color: earned ? AppTheme.gold : AppTheme.textMuted,
+                    ),
+                  );
+                }),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Ходы: $moves  •  Цель (3★): ≤ $parMoves',
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _loadNextPuzzle();
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.gold,
+                    foregroundColor: AppTheme.bgDeep,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  icon: const Icon(Icons.auto_awesome_rounded),
+                  label: const Text(
+                    'Новый уровень',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openHowToPlay() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => const HowToPlaySheet(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_controller, widget.progressStore]),
+      builder: (context, _) {
+        final level = _controller.level;
+        final trace = _controller.displayTrace;
+        final accent = AppTheme.beamColor(_difficulty.accent);
+        final hintText = _controller.activeHint?.message;
+
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+            ),
+            title: Column(
+              children: [
+                Text(
+                  'БЕСКОНЕЧНЫЙ РЕЖИМ',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                Text(
+                  level.title,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                onPressed: _openHowToPlay,
+                tooltip: 'Правила',
+                icon: const Icon(Icons.help_outline_rounded),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: Column(
+                children: [
+                  // Difficulty selector chips
+                  Row(
+                    children: EndlessDifficulty.values.map((diff) {
+                      final selected = diff == _difficulty;
+                      final c = AppTheme.beamColor(diff.accent);
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: InkWell(
+                            onTap: () => _switchDifficulty(diff),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? c.withValues(alpha: 0.2)
+                                    : AppTheme.bgCard,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: selected
+                                      ? c
+                                      : AppTheme.tileEmptyBorder,
+                                  width: selected ? 1.6 : 1,
+                                ),
+                              ),
+                              child: Text(
+                                '${diff.labelRu} ${diff.gridSize}×${diff.gridSize}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: selected ? c : AppTheme.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Streak / Targets / Moves bar
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _MiniStat(
+                          icon: Icons.local_fire_department_rounded,
+                          color: AppTheme.gold,
+                          label: 'Серия / Рекорд',
+                          value:
+                              '${widget.progressStore.endlessCurrentStreak} / ${widget.progressStore.endlessBestStreak}',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _MiniStat(
+                          icon: Icons.diamond_rounded,
+                          color: trace.isSolved ? AppTheme.emerald : accent,
+                          label: 'Кристаллы',
+                          value:
+                              '${trace.litTargetIds.length} / ${trace.totalTargets}',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _MiniStat(
+                          icon: Icons.touch_app_rounded,
+                          color: AppTheme.cyan,
+                          label: 'Ходы (≤${level.parMoves})',
+                          value: '${_controller.moves}',
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (hintText != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.gold.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppTheme.gold.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.lightbulb_rounded,
+                            color: AppTheme.gold,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              hintText,
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Interactive Board
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: 460,
+                          maxHeight: 460,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: LaserBoard(
+                            controller: _controller,
+                            onPieceInteract: () {
+                              _hapticLight();
+                              SoundEngine.instance.playRotate();
+                            },
+                            onPieceMove: () {
+                              _hapticLight();
+                              SoundEngine.instance.playMove();
+                            },
+                            onInvalidDrop: () {
+                              _hapticLight();
+                              SoundEngine.instance.playInvalid();
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Bottom Dock
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bgSurface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppTheme.tileEmptyBorder),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _EndlessDockBtn(
+                          icon: Icons.undo_rounded,
+                          label: 'Назад',
+                          enabled: _controller.canUndo,
+                          onTap: () {
+                            _hapticLight();
+                            SoundEngine.instance.playUndo();
+                            _controller.undo();
+                          },
+                        ),
+                        _EndlessDockBtn(
+                          icon: Icons.refresh_rounded,
+                          label: 'Заново',
+                          enabled: _controller.moves > 0,
+                          onTap: () {
+                            _hapticLight();
+                            SoundEngine.instance.playUndo();
+                            _controller.reset();
+                          },
+                        ),
+                        _EndlessDockBtn(
+                          icon: Icons.lightbulb_outline_rounded,
+                          label: 'Подсказка',
+                          accent: AppTheme.gold,
+                          onTap: () {
+                            _hapticLight();
+                            SoundEngine.instance.playHint();
+                            _controller.requestHint();
+                          },
+                        ),
+                        _EndlessDockBtn(
+                          icon: Icons.skip_next_rounded,
+                          label: 'Другой',
+                          accent: AppTheme.cyan,
+                          onTap: () {
+                            _hapticLight();
+                            SoundEngine.instance.playMove();
+                            _loadNextPuzzle(skipped: true);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String value;
+
+  const _MiniStat({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.bgCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.tileEmptyBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: 15),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: const TextStyle(
+              color: AppTheme.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EndlessDockBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final Color? accent;
+  final VoidCallback onTap;
+
+  const _EndlessDockBtn({
+    required this.icon,
+    required this.label,
+    this.enabled = true,
+    this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = !enabled
+        ? AppTheme.textMuted.withValues(alpha: 0.45)
+        : (accent ?? AppTheme.textPrimary);
+
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 23),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
