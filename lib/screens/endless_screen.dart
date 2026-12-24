@@ -16,7 +16,7 @@ class EndlessScreen extends StatefulWidget {
   const EndlessScreen({
     super.key,
     required this.progressStore,
-    this.initialDifficulty = EndlessDifficulty.medium,
+    this.initialDifficulty = EndlessDifficulty.easy,
   });
 
   @override
@@ -225,6 +225,36 @@ class _EndlessScreenState extends State<EndlessScreen> {
     );
   }
 
+  void _showCrystalHelp() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        duration: Duration(seconds: 3),
+        content: Text(
+          'Кристаллы-мишени — главная цель уровня. Зажгите их все лазерным лучом, чтобы победить!',
+        ),
+      ),
+    );
+  }
+
+  void _requestHint() {
+    _hapticLight();
+    if (_controller.activeHint != null) {
+      final applied = _controller.applyActiveHint();
+      if (applied) {
+        SoundEngine.instance.playMove();
+        return;
+      }
+    }
+    SoundEngine.instance.playHint();
+    final hint = _controller.requestHint();
+    if (hint == null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Уровень уже решён!')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -233,7 +263,9 @@ class _EndlessScreenState extends State<EndlessScreen> {
         final level = _controller.level;
         final trace = _controller.displayTrace;
         final accent = AppTheme.beamColor(_difficulty.accent);
-        final hintText = _controller.activeHint?.message;
+        final isHintBanner = _controller.activeHint != null;
+        final bannerText = _controller.activeHint?.message ??
+            'Цель: зажгите все кристаллы-мишени лучом лазера.';
 
         return Scaffold(
           appBar: AppBar(
@@ -275,7 +307,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
               child: Column(
                 children: [
-                  // Difficulty selector chips
+                  // Difficulty selector chips: 6x6 Easy, 8x8 Hard, 9x9 Extra
                   Row(
                     children: EndlessDifficulty.values.map((diff) {
                       final selected = diff == _difficulty;
@@ -334,9 +366,10 @@ class _EndlessScreenState extends State<EndlessScreen> {
                         child: _MiniStat(
                           icon: Icons.diamond_rounded,
                           color: trace.isSolved ? AppTheme.emerald : accent,
-                          label: 'Кристаллы',
+                          label: 'Цели',
                           value:
                               '${trace.litTargetIds.length} / ${trace.totalTargets}',
+                          onTap: _showCrystalHelp,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -350,42 +383,85 @@ class _EndlessScreenState extends State<EndlessScreen> {
                       ),
                     ],
                   ),
-                  if (hintText != null) ...[
-                    const SizedBox(height: 10),
-                    Container(
+                  const SizedBox(height: 9),
+
+                  // Goal or Interactive Hint Banner with Apply action
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: Container(
+                      key: ValueKey('$isHintBanner-$bannerText'),
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 9,
+                        horizontal: 13,
+                        vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: AppTheme.gold.withValues(alpha: 0.14),
+                        color: isHintBanner
+                            ? AppTheme.emerald.withValues(alpha: 0.14)
+                            : AppTheme.bgCard.withValues(alpha: 0.85),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: AppTheme.gold.withValues(alpha: 0.6),
+                          color: isHintBanner
+                              ? AppTheme.emerald.withValues(alpha: 0.7)
+                              : AppTheme.tileEmptyBorder,
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.lightbulb_rounded,
-                            color: AppTheme.gold,
+                          Icon(
+                            isHintBanner
+                                ? Icons.lightbulb_rounded
+                                : Icons.auto_awesome_rounded,
+                            color: isHintBanner
+                                ? AppTheme.emerald
+                                : AppTheme.cyan,
                             size: 18,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              hintText,
+                              bannerText,
                               style: const TextStyle(
                                 color: AppTheme.textPrimary,
-                                fontSize: 13,
+                                fontSize: 12.5,
+                                height: 1.2,
                               ),
                             ),
                           ),
+                          if (isHintBanner) ...[
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: () {
+                                _hapticLight();
+                                SoundEngine.instance.playMove();
+                                _controller.applyActiveHint();
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.emerald,
+                                foregroundColor: AppTheme.bgDeep,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 6,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: const Text(
+                                'Применить',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                  ],
+                  ),
 
                   // Interactive Board
                   Expanded(
@@ -396,7 +472,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
                           maxHeight: 460,
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
                           child: LaserBoard(
                             controller: _controller,
                             onPieceInteract: () {
@@ -449,17 +525,17 @@ class _EndlessScreenState extends State<EndlessScreen> {
                             _hapticLight();
                             SoundEngine.instance.playUndo();
                             _controller.reset();
+                            _prevLitCount =
+                                _controller.currentTrace.litTargetIds.length;
                           },
                         ),
                         _EndlessDockBtn(
-                          icon: Icons.lightbulb_outline_rounded,
-                          label: 'Подсказка',
-                          accent: AppTheme.gold,
-                          onTap: () {
-                            _hapticLight();
-                            SoundEngine.instance.playHint();
-                            _controller.requestHint();
-                          },
+                          icon: isHintBanner
+                              ? Icons.auto_fix_high_rounded
+                              : Icons.lightbulb_outline_rounded,
+                          label: isHintBanner ? 'Выполнить' : 'Подсказка',
+                          accent: isHintBanner ? AppTheme.emerald : AppTheme.gold,
+                          onTap: _requestHint,
                         ),
                         _EndlessDockBtn(
                           icon: Icons.skip_next_rounded,
@@ -489,53 +565,59 @@ class _MiniStat extends StatelessWidget {
   final Color color;
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   const _MiniStat({
     required this.icon,
     required this.color,
     required this.label,
     required this.value,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppTheme.bgCard,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.tileEmptyBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: color, size: 15),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 10,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.bgCard,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.tileEmptyBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: color, size: 15),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 10,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 2),
+            Text(
+              value,
+              style: const TextStyle(
+                color: AppTheme.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

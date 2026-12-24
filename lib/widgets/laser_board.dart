@@ -609,74 +609,103 @@ class _OpticalBoardPainter extends CustomPainter {
       (target.coord.row + 0.5) * cellSize,
     );
     final reqColor = AppTheme.beamColor(target.requiredColor ?? BeamColor.gold);
-    final r = cellSize * 0.32;
+    final r = cellSize * 0.33;
     final pulse = 0.5 + 0.5 * math.sin(phase * math.pi * 2);
 
-    // Radiant halo when energized
+    // Corner targeting brackets so crystals are always unmistakably visible
+    // as the level's goal targets (even when unlit after Reset).
+    final bHalf = cellSize * 0.38;
+    final bLen = cellSize * 0.14;
+    final bracketPaint = Paint()
+      ..color = isLit
+          ? AppTheme.emerald.withValues(alpha: 0.9)
+          : reqColor.withValues(alpha: 0.55 + 0.25 * pulse)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = cellSize * 0.042
+      ..strokeCap = StrokeCap.round;
+
+    for (final sx in [-1.0, 1.0]) {
+      for (final sy in [-1.0, 1.0]) {
+        final corner = center + Offset(sx * bHalf, sy * bHalf);
+        canvas.drawLine(corner, corner + Offset(-sx * bLen, 0), bracketPaint);
+        canvas.drawLine(corner, corner + Offset(0, -sy * bLen), bracketPaint);
+      }
+    }
+
+    // Radiant halo when energized, or gentle target beacon when waiting
     if (isLit) {
       canvas.drawCircle(
         center,
-        r * (1.2 + 0.25 * pulse),
+        r * (1.25 + 0.25 * pulse),
         Paint()
-          ..color = reqColor.withValues(alpha: 0.32)
+          ..color = reqColor.withValues(alpha: 0.4)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
       );
       canvas.drawCircle(
         center,
-        r * (1.1 + 0.2 * pulse),
+        r * (1.12 + 0.18 * pulse),
         Paint()
-          ..color = reqColor.withValues(alpha: 0.55)
+          ..color = AppTheme.emerald.withValues(alpha: 0.7)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
+          ..strokeWidth = 1.8,
       );
     } else if (isWrongColor) {
-      // Warning ring when hit by wrong color beam
       canvas.drawCircle(
         center,
         r * (1.1 + 0.15 * pulse),
         Paint()
-          ..color = const Color(0xFFFF5252).withValues(alpha: 0.75)
+          ..color = const Color(0xFFFF5252).withValues(alpha: 0.85)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0,
+          ..strokeWidth = 2.2,
+      );
+    } else {
+      // Soft pulsing beacon around unlit target crystal
+      canvas.drawCircle(
+        center,
+        r * (0.95 + 0.22 * pulse),
+        Paint()
+          ..color = reqColor.withValues(alpha: 0.35 * (1 - pulse * 0.5))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
       );
     }
 
-    // Diamond crystal shape
+    // Diamond crystal shape (clearly filled even when unlit)
     final path = Path()
       ..moveTo(center.dx, center.dy - r)
-      ..lineTo(center.dx + r * 0.85, center.dy)
+      ..lineTo(center.dx + r * 0.86, center.dy)
       ..lineTo(center.dx, center.dy + r)
-      ..lineTo(center.dx - r * 0.85, center.dy)
+      ..lineTo(center.dx - r * 0.86, center.dy)
       ..close();
 
     canvas.drawPath(
       path,
       Paint()
         ..color = isLit
-            ? reqColor.withValues(alpha: 0.92)
-            : reqColor.withValues(alpha: 0.14),
+            ? reqColor.withValues(alpha: 0.96)
+            : reqColor.withValues(alpha: 0.34),
     );
     canvas.drawPath(
       path,
       Paint()
-        ..color = isLit ? Colors.white : reqColor.withValues(alpha: 0.85)
+        ..color = isLit ? Colors.white : reqColor.withValues(alpha: 0.95)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isLit ? 2.2 : 1.8,
+        ..strokeWidth = isLit ? 2.4 : 2.1,
     );
 
     // Inner crystal facet
     final inner = Path()
       ..moveTo(center.dx, center.dy - r * 0.48)
-      ..lineTo(center.dx + r * 0.4, center.dy)
+      ..lineTo(center.dx + r * 0.42, center.dy)
       ..lineTo(center.dx, center.dy + r * 0.48)
-      ..lineTo(center.dx - r * 0.4, center.dy)
+      ..lineTo(center.dx - r * 0.42, center.dy)
       ..close();
     canvas.drawPath(
       inner,
       Paint()
         ..color = isLit
-            ? Colors.white.withValues(alpha: 0.9)
-            : reqColor.withValues(alpha: 0.35),
+            ? Colors.white.withValues(alpha: 0.95)
+            : reqColor.withValues(alpha: 0.62),
     );
   }
 
@@ -905,44 +934,126 @@ class _OpticalBoardPainter extends CustomPainter {
       (hint.toRow + 0.5) * cellSize,
     );
 
-    // Highlight source piece
+    // Vivid emerald spotlight around the source piece (contrasts with gold & cyan)
     canvas.drawCircle(
       fromCenter,
-      cellSize * (0.43 + 0.05 * pulse),
+      cellSize * (0.45 + 0.06 * pulse),
       Paint()
-        ..color = AppTheme.gold.withValues(alpha: 0.65 + 0.3 * pulse)
+        ..color = AppTheme.emerald.withValues(alpha: 0.32)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    canvas.drawCircle(
+      fromCenter,
+      cellSize * (0.44 + 0.04 * pulse),
+      Paint()
+        ..color = AppTheme.emerald
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6,
+        ..strokeWidth = 3.0,
     );
 
     if (hint.needsMove) {
-      // Guide line from source to destination
-      canvas.drawLine(
-        fromCenter,
-        toCenter,
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: 0.55)
-          ..strokeWidth = 2.2
-          ..strokeCap = StrokeCap.round,
-      );
-
-      // Highlight destination cell
+      // Destination highlight box
       final destRect = Rect.fromCenter(
         center: toCenter,
-        width: cellSize * 0.82,
-        height: cellSize * 0.82,
+        width: cellSize * 0.86,
+        height: cellSize * 0.86,
+      );
+      final destRRect = RRect.fromRectAndRadius(
+        destRect,
+        Radius.circular(cellSize * 0.16),
       );
       canvas.drawRRect(
-        RRect.fromRectAndRadius(destRect, Radius.circular(cellSize * 0.16)),
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: 0.16 + 0.1 * pulse),
+        destRRect,
+        Paint()..color = AppTheme.emerald.withValues(alpha: 0.22 + 0.12 * pulse),
       );
       canvas.drawRRect(
-        RRect.fromRectAndRadius(destRect, Radius.circular(cellSize * 0.16)),
+        destRRect,
         Paint()
-          ..color = AppTheme.gold
+          ..color = AppTheme.emerald
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4,
+          ..strokeWidth = 2.8,
+      );
+
+      // Ghost preview of the required angle right inside the destination cell
+      if (hint.targetOrientation != null) {
+        final len = cellSize * 0.24;
+        final o = hint.targetOrientation!;
+        final gp1 = o == MirrorOrientation.slash
+            ? toCenter + Offset(-len, len)
+            : toCenter + Offset(-len, -len);
+        final gp2 = o == MirrorOrientation.slash
+            ? toCenter + Offset(len, -len)
+            : toCenter + Offset(len, len);
+        canvas.drawLine(
+          gp1,
+          gp2,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.78)
+            ..strokeWidth = cellSize * 0.075
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+
+      // Directional guide line + arrowhead from source to destination
+      final vec = toCenter - fromCenter;
+      final dist = vec.distance;
+      if (dist > 1) {
+        final dir = vec / dist;
+        final start = fromCenter + dir * (cellSize * 0.36);
+        final end = toCenter - dir * (cellSize * 0.32);
+
+        canvas.drawLine(
+          start,
+          end,
+          Paint()
+            ..color = AppTheme.emerald.withValues(alpha: 0.4)
+            ..strokeWidth = 6.0
+            ..strokeCap = StrokeCap.round
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+        );
+        canvas.drawLine(
+          start,
+          end,
+          Paint()
+            ..color = AppTheme.emerald
+            ..strokeWidth = 2.8
+            ..strokeCap = StrokeCap.round,
+        );
+
+        // Arrowhead
+        final perp = Offset(-dir.dy, dir.dx);
+        final headSize = cellSize * 0.19;
+        final tip = end + dir * (cellSize * 0.06);
+        final arrow = Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(
+            tip.dx - dir.dx * headSize + perp.dx * headSize * 0.65,
+            tip.dy - dir.dy * headSize + perp.dy * headSize * 0.65,
+          )
+          ..lineTo(
+            tip.dx - dir.dx * headSize - perp.dx * headSize * 0.65,
+            tip.dy - dir.dy * headSize - perp.dy * headSize * 0.65,
+          )
+          ..close();
+        canvas.drawPath(arrow, Paint()..color = AppTheme.emerald);
+      }
+    } else if (hint.needsRotate && hint.targetOrientation != null) {
+      // Show target orientation ghost directly on the piece to rotate
+      final len = cellSize * 0.28;
+      final o = hint.targetOrientation!;
+      final gp1 = o == MirrorOrientation.slash
+          ? fromCenter + Offset(-len, len)
+          : fromCenter + Offset(-len, -len);
+      final gp2 = o == MirrorOrientation.slash
+          ? fromCenter + Offset(len, -len)
+          : fromCenter + Offset(len, len);
+      canvas.drawLine(
+        gp1,
+        gp2,
+        Paint()
+          ..color = AppTheme.emerald.withValues(alpha: 0.85)
+          ..strokeWidth = cellSize * 0.08
+          ..strokeCap = StrokeCap.round,
       );
     }
   }

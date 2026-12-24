@@ -7,62 +7,59 @@ import 'package:lumen_grid/services/progress_store.dart';
 
 void main() {
   group('GameController logic', () {
-    test('rotates piece, solves Level 1, and supports undo/reset', () {
+    test('rotates piece, solves Level 1, and supports undo/reset/hint apply',
+        () {
       final controller = GameController(levelById(1));
       expect(controller.isSolved, isFalse);
       expect(controller.moves, 0);
 
-      // Tap rotatable mirror at (2, 2)
       final acted = controller.handleCellTap(const CellCoord(2, 2));
       expect(acted, isTrue);
       expect(controller.moves, 1);
       expect(controller.isSolved, isTrue);
       expect(controller.canUndo, isTrue);
 
-      // Undo restores unsolved state and move count
       expect(controller.undo(), isTrue);
       expect(controller.moves, 0);
       expect(controller.isSolved, isFalse);
 
-      // Hint points to rotating m1
       final hint = controller.requestHint();
       expect(hint, isNotNull);
       expect(hint!.pieceId, 'm1');
       expect(hint.needsRotate, isTrue);
       expect(hint.needsMove, isFalse);
+
+      // Apply hint solves Level 1 directly
+      expect(controller.applyActiveHint(), isTrue);
+      expect(controller.isSolved, isTrue);
     });
 
     test('supports live drag preview and drop validation on Level 3', () {
       final controller = GameController(levelById(3));
       expect(controller.isSolved, isFalse);
 
-      // Cannot drop on a wall (3, 2)
       expect(controller.canPlacePieceAt('m1', const CellCoord(3, 2)), isFalse);
-      // Can drop on empty (3, 1)
       expect(controller.canPlacePieceAt('m1', const CellCoord(3, 1)), isTrue);
 
-      // Drag to (3, 1)
       controller.beginDrag('m1');
       controller.updateDragHover(const CellCoord(3, 1));
       final moved = controller.endDrag(const CellCoord(3, 1));
       expect(moved, isTrue);
       expect(controller.moves, 1);
 
-      // Rotate at (3, 1) to solve Level 3
       controller.handleCellTap(const CellCoord(3, 1));
       expect(controller.moves, 2);
       expect(controller.isSolved, isTrue);
     });
 
-    test('tap-to-select and tap-to-move works for movable-only color filters', () {
+    test('tap-to-select and tap-to-move works for movable-only color filters',
+        () {
       final controller = GameController(levelById(21));
       expect(controller.isSolved, isFalse);
 
-      // Tap filter at (0, 2) selects it
       controller.handleCellTap(const CellCoord(0, 2));
       expect(controller.selectedPieceId, 'fl1');
 
-      // Tap empty cell (2, 2) moves filter and solves Level 21
       final moved = controller.handleCellTap(const CellCoord(2, 2));
       expect(moved, isTrue);
       expect(controller.isSolved, isTrue);
@@ -70,9 +67,13 @@ void main() {
   });
 
   group('ProgressStore logic', () {
-    test('computes stars and unlocks next levels & chapters', () async {
+    test('computes stars and unlocks chapter start levels immediately',
+        () async {
       final store = ProgressStore.inMemory();
       expect(store.isLevelUnlocked(1), isTrue);
+      expect(store.isLevelUnlocked(11), isTrue);
+      expect(store.isLevelUnlocked(21), isTrue);
+      expect(store.isLevelUnlocked(31), isTrue);
       expect(store.isLevelUnlocked(2), isFalse);
       expect(store.nextPlayableLevelId, 1);
 
@@ -86,7 +87,6 @@ void main() {
       expect(store.isLevelUnlocked(2), isTrue);
       expect(store.nextPlayableLevelId, 2);
 
-      // Worse replay does not downgrade best stars or best moves
       final worse = await store.recordCompletion(
         levelId: 1,
         moves: 5,
@@ -99,7 +99,7 @@ void main() {
   });
 
   group('Widget smoke tests', () {
-    testWidgets('launches HomeScreen, opens Level 1, and requests hint',
+    testWidgets('launches HomeScreen, opens Level 1, and requests & applies hint',
         (tester) async {
       final store = ProgressStore.inMemory();
       await tester.pumpWidget(LumenGridApp(progressStore: store));
@@ -118,7 +118,11 @@ void main() {
       await tester.tap(find.text('Подсказка'));
       await tester.pump();
 
-      expect(find.text('Поверните выделенный элемент нажатием.'), findsOneWidget);
+      expect(
+        find.text('Нажмите на выделенную деталь, чтобы повернуть её.'),
+        findsOneWidget,
+      );
+      expect(find.text('Применить'), findsOneWidget);
     });
   });
 }

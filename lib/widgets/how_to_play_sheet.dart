@@ -41,10 +41,16 @@ class HowToPlaySheet extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Зажгите все кристаллы на поле, направляя лазерные лучи.',
+                'Кристаллы-мишени на поле — это цель каждого уровня. Направьте лазерный луч на все кристаллы одновременно, чтобы победить.',
                 style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
               ),
               const SizedBox(height: 18),
+              const _LegendItem(
+                icon: Icons.diamond_rounded,
+                color: AppTheme.emerald,
+                title: 'Кристаллы-мишени (Главная цель)',
+                desc: 'Зажгите все кристаллы на поле лучом нужного цвета. Луч проходит сквозь кристаллы насквозь.',
+              ),
               const _LegendItem(
                 icon: Icons.rotate_right_rounded,
                 color: AppTheme.gold,
@@ -74,6 +80,12 @@ class HowToPlaySheet extends StatelessWidget {
                 color: AppTheme.magenta,
                 title: 'Цветовые фильтры',
                 desc: 'Перекрашивают проходящий луч. Цветные кристаллы требуют луч своего цвета.',
+              ),
+              const _LegendItem(
+                icon: Icons.lightbulb_rounded,
+                color: AppTheme.gold,
+                title: 'Умная подсказка',
+                desc: 'Первое нажатие подсвечивает деталь зелёной стрелкой и нужным углом. Второе нажатие (или кнопка «Применить») автоматически выполнит этот ход.',
               ),
               const SizedBox(height: 12),
               SizedBox(

@@ -144,8 +144,27 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  void _showCrystalHelp() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        duration: Duration(seconds: 3),
+        content: Text(
+          'Кристаллы-мишени — главная цель уровня. Зажгите их все лазерным лучом, чтобы победить!',
+        ),
+      ),
+    );
+  }
+
   void _requestHint() {
     _hapticLight();
+    if (_controller.activeHint != null) {
+      final applied = _controller.applyActiveHint();
+      if (applied) {
+        SoundEngine.instance.playMove();
+        return;
+      }
+    }
     SoundEngine.instance.playHint();
     final hint = _controller.requestHint();
     if (hint == null && mounted) {
@@ -164,8 +183,10 @@ class _GameScreenState extends State<GameScreen> {
         final trace = _controller.displayTrace;
         final chapterInfo = kChapters.firstWhere((c) => c.id == level.chapter);
         final chapterAccent = AppTheme.beamColor(chapterInfo.accent);
-        final bannerText = _controller.activeHint?.message ?? level.tip;
         final isHintBanner = _controller.activeHint != null;
+        final bannerText = _controller.activeHint?.message ??
+            level.tip ??
+            'Цель: зажгите все кристаллы-мишени на поле лучом лазера.';
 
         return Scaffold(
           appBar: AppBar(
@@ -176,7 +197,7 @@ class _GameScreenState extends State<GameScreen> {
             title: Column(
               children: [
                 Text(
-                  'УРОВЕНЬ ${level.id} • ГЛАВА ${level.chapter}',
+                  'УРОВЕНЬ ${level.id} • ${level.rows}×${level.cols}',
                   style: TextStyle(
                     color: chapterAccent,
                     fontSize: 11,
@@ -216,9 +237,10 @@ class _GameScreenState extends State<GameScreen> {
                           iconColor: trace.isSolved
                               ? AppTheme.emerald
                               : chapterAccent,
-                          label: 'Кристаллы',
+                          label: 'Цели (кристаллы)',
                           value:
                               '${trace.litTargetIds.length} / ${trace.totalTargets}',
+                          onTap: _showCrystalHelp,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -232,56 +254,84 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
 
-                  // Tip or Active Hint Banner
+                  // Goal, Tip, or Interactive Hint Banner
                   AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    child: bannerText != null
-                        ? Container(
-                            key: ValueKey('$isHintBanner-$bannerText'),
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isHintBanner
-                                  ? AppTheme.gold.withValues(alpha: 0.14)
-                                  : AppTheme.bgCard.withValues(alpha: 0.85),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isHintBanner
-                                    ? AppTheme.gold.withValues(alpha: 0.6)
-                                    : AppTheme.tileEmptyBorder,
+                    duration: const Duration(milliseconds: 200),
+                    child: Container(
+                      key: ValueKey('$isHintBanner-$bannerText'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isHintBanner
+                            ? AppTheme.emerald.withValues(alpha: 0.14)
+                            : AppTheme.bgCard.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isHintBanner
+                              ? AppTheme.emerald.withValues(alpha: 0.7)
+                              : AppTheme.tileEmptyBorder,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isHintBanner
+                                ? Icons.lightbulb_rounded
+                                : Icons.auto_awesome_rounded,
+                            color: isHintBanner
+                                ? AppTheme.emerald
+                                : AppTheme.cyan,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              bannerText,
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 12.5,
+                                height: 1.25,
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  isHintBanner
-                                      ? Icons.lightbulb_rounded
-                                      : Icons.auto_awesome_rounded,
-                                  color: isHintBanner
-                                      ? AppTheme.gold
-                                      : AppTheme.cyan,
-                                  size: 18,
+                          ),
+                          if (isHintBanner) ...[
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: () {
+                                _hapticLight();
+                                SoundEngine.instance.playMove();
+                                _controller.applyActiveHint();
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.emerald,
+                                foregroundColor: AppTheme.bgDeep,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 6,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    bannerText,
-                                    style: const TextStyle(
-                                      color: AppTheme.textPrimary,
-                                      fontSize: 13,
-                                      height: 1.25,
-                                    ),
-                                  ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
-                              ],
+                              ),
+                              child: const Text(
+                                'Применить',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
                             ),
-                          )
-                        : const SizedBox(height: 6),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
 
                   // Optical Grid Board
@@ -351,9 +401,11 @@ class _GameScreenState extends State<GameScreen> {
                           },
                         ),
                         _DockButton(
-                          icon: Icons.lightbulb_outline_rounded,
-                          label: 'Подсказка',
-                          accent: AppTheme.gold,
+                          icon: isHintBanner
+                              ? Icons.auto_fix_high_rounded
+                              : Icons.lightbulb_outline_rounded,
+                          label: isHintBanner ? 'Выполнить' : 'Подсказка',
+                          accent: isHintBanner ? AppTheme.emerald : AppTheme.gold,
                           onTap: _requestHint,
                         ),
                         _DockButton(
@@ -387,52 +439,58 @@ class _HudPill extends StatelessWidget {
   final Color iconColor;
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   const _HudPill({
     required this.icon,
     required this.iconColor,
     required this.label,
     required this.value,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppTheme.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.tileEmptyBorder),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: iconColor, size: 20),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 11,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.bgCard,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.tileEmptyBorder),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: iconColor, size: 20),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 11,
+                    ),
                   ),
-                ),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -463,7 +521,7 @@ class _DockButton extends StatelessWidget {
       onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(14),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

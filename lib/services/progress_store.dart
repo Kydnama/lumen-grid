@@ -168,10 +168,12 @@ class ProgressStore extends ChangeNotifier {
   }
 
   bool isLevelUnlocked(int levelId) {
-    if (levelId <= 1) return true;
+    // Always unlock the first level of every chapter (1, 11, 21, 31)
+    // so players can jump straight into harder 8x8/9x9 puzzles anytime.
+    if (levelId <= 1 || levelId == 11 || levelId == 21 || levelId == 31) {
+      return true;
+    }
     if (isCompleted(levelId) || isCompleted(levelId - 1)) return true;
-    if (levelId == 11 && completedInChapter(1) >= 6) return true;
-    if (levelId == 21 && completedInChapter(2) >= 6) return true;
     return false;
   }
 

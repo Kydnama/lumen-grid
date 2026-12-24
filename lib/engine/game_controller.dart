@@ -174,12 +174,10 @@ class GameController extends ChangeNotifier {
       return false;
     }
 
-    // Rotatable piece: single tap rotates immediately (drag moves it if movable).
     if (tappedPiece.rotatable) {
       return rotatePiece(tappedPiece.id);
     }
 
-    // Movable-only piece (e.g., Color Filter): tap selects it so user can tap destination.
     if (tappedPiece.movable) {
       _selectedPieceId = tappedPiece.id;
       notifyListeners();
@@ -238,7 +236,28 @@ class GameController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Generates a smart hint pointing to one piece that needs moving or rotating.
+  CellCoord? _findOpenCellAvoiding(Set<CellCoord> avoid) {
+    for (int r = 0; r < _level.rows; r++) {
+      for (int c = 0; c < _level.cols; c++) {
+        final coord = CellCoord(r, c);
+        if (_level.isStaticBlockedForPlacement(coord)) continue;
+        if (pieceAt(coord) != null) continue;
+        if (avoid.contains(coord)) continue;
+        return coord;
+      }
+    }
+    for (int r = 0; r < _level.rows; r++) {
+      for (int c = 0; c < _level.cols; c++) {
+        final coord = CellCoord(r, c);
+        if (_level.isStaticBlockedForPlacement(coord)) continue;
+        if (pieceAt(coord) != null) continue;
+        return coord;
+      }
+    }
+    return null;
+  }
+
+  /// Generates a smart, guaranteed-actionable hint for any unsolved board.
   HintSuggestion? requestHint() {
     if (isSolved) return null;
 
@@ -246,7 +265,7 @@ class GameController extends ChangeNotifier {
     final matchedPieceIds = <String>{};
     final unmatchedGoals = <OpticalPiece>[];
 
-    // 1. Match pieces that already satisfy a compatible solution slot exactly.
+    // 1. Match pieces already satisfied in a compatible solution slot.
     for (final goal in solvedPieces) {
       final exact = _pieces.where((p) =>
           !matchedPieceIds.contains(p.id) &&
@@ -260,7 +279,7 @@ class GameController extends ChangeNotifier {
       }
     }
 
-    // 2. First prefer a piece already on the right tile that just needs rotation.
+    // 2. Prefer a piece already on the right tile that only needs rotation.
     for (final goal in unmatchedGoals) {
       final sameCell = _pieces.where((p) =>
           !matchedPieceIds.contains(p.id) &&
@@ -272,21 +291,24 @@ class GameController extends ChangeNotifier {
         final piece = sameCell.first;
         _activeHint = HintSuggestion(
           pieceId: piece.id,
+          pieceKind: piece.kind,
           fromRow: piece.coord.row,
           fromCol: piece.coord.col,
           toRow: goal.coord.row,
           toCol: goal.coord.col,
+          targetOrientation: goal.orientation,
           needsMove: false,
           needsRotate: true,
-          message: 'Поверните выделенный элемент нажатием.',
+          message: 'Нажмите на выделенную деталь, чтобы повернуть её.',
         );
         notifyListeners();
         return _activeHint;
       }
     }
 
-    // 3. Otherwise suggest moving a matching movable piece to its goal cell.
+    // 3. Suggest moving a matching movable piece into an UNOCCUPIED goal cell.
     for (final goal in unmatchedGoals) {
+      if (pieceAt(goal.coord) != null) continue;
       final candidates = _pieces.where(
         (p) => !matchedPieceIds.contains(p.id) && p.sameSpecAs(goal) && p.movable,
       );
@@ -295,15 +317,64 @@ class GameController extends ChangeNotifier {
         final needsRot = piece.rotatable && piece.orientation != goal.orientation;
         _activeHint = HintSuggestion(
           pieceId: piece.id,
+          pieceKind: piece.kind,
           fromRow: piece.coord.row,
           fromCol: piece.coord.col,
           toRow: goal.coord.row,
           toCol: goal.coord.col,
+          targetOrientation: piece.rotatable ? goal.orientation : null,
           needsMove: true,
           needsRotate: needsRot,
           message: needsRot
-              ? 'Перетащите выделенный элемент в подсвеченную клетку и поверните его.'
-              : 'Перетащите выделенный элемент в подсвеченную клетку.',
+              ? 'Перетащите выделенную деталь по стрелке и поверните её.'
+              : 'Перетащите выделенную деталь в подсвеченную клетку.',
+        );
+        notifyListeners();
+        return _activeHint;
+      }
+    }
+
+    // 4. If all goal cells are temporarily blocked by misplaced movable pieces,
+    //    suggest clearing one blocker to a free cell.
+    final goalCoords = {for (final g in unmatchedGoals) g.coord};
+    for (final goal in unmatchedGoals) {
+      final blocker = pieceAt(goal.coord);
+      if (blocker != null && blocker.movable && !matchedPieceIds.contains(blocker.id)) {
+        final freeCell = _findOpenCellAvoiding(goalCoords);
+        if (freeCell != null) {
+          _activeHint = HintSuggestion(
+            pieceId: blocker.id,
+            pieceKind: blocker.kind,
+            fromRow: blocker.coord.row,
+            fromCol: blocker.coord.col,
+            toRow: freeCell.row,
+            toCol: freeCell.col,
+            targetOrientation: blocker.rotatable ? blocker.orientation : null,
+            needsMove: true,
+            needsRotate: false,
+            message: 'Освободите клетку: перетащите выделенную деталь по стрелке.',
+          );
+          notifyListeners();
+          return _activeHint;
+        }
+      }
+    }
+
+    // 5. Fallback: pick any movable piece whose current cell differs from its own solution cell.
+    for (final goal in unmatchedGoals) {
+      final exactIdPiece = pieceById(goal.id);
+      if (exactIdPiece != null && exactIdPiece.rotatable && exactIdPiece.orientation != goal.orientation) {
+        _activeHint = HintSuggestion(
+          pieceId: exactIdPiece.id,
+          pieceKind: exactIdPiece.kind,
+          fromRow: exactIdPiece.coord.row,
+          fromCol: exactIdPiece.coord.col,
+          toRow: exactIdPiece.coord.row,
+          toCol: exactIdPiece.coord.col,
+          targetOrientation: goal.orientation,
+          needsMove: false,
+          needsRotate: true,
+          message: 'Нажмите на выделенную деталь, чтобы повернуть её.',
         );
         notifyListeners();
         return _activeHint;
@@ -311,6 +382,32 @@ class GameController extends ChangeNotifier {
     }
 
     return null;
+  }
+
+  /// Automatically performs one step of the currently displayed hint.
+  bool applyActiveHint() {
+    final hint = _activeHint;
+    if (hint == null || isSolved) return false;
+    final piece = pieceById(hint.pieceId);
+    if (piece == null) {
+      clearHint();
+      return false;
+    }
+
+    if (hint.needsMove) {
+      final dest = CellCoord(hint.toRow, hint.toCol);
+      if (canPlacePieceAt(piece.id, dest)) {
+        final moved = _commitMove(piece.id, dest);
+        if (moved && hint.needsRotate && piece.rotatable) {
+          // Immediately highlight the rotation step so player sees it or can apply again.
+          requestHint();
+        }
+        return moved;
+      }
+    } else if (hint.needsRotate && piece.rotatable) {
+      return rotatePiece(piece.id);
+    }
+    return false;
   }
 
   void clearHint() {
