@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/meta_models.dart';
 import '../theme/app_theme.dart';
 
 class VictoryDialog extends StatelessWidget {
@@ -7,6 +8,9 @@ class VictoryDialog extends StatelessWidget {
   final int moves;
   final int parMoves;
   final int stars;
+  final int xpGained;
+  final int hintsGained;
+  final List<AchievementDef> newlyUnlocked;
   final bool hasNextLevel;
   final VoidCallback onReplay;
   final VoidCallback? onNextLevel;
@@ -19,6 +23,9 @@ class VictoryDialog extends StatelessWidget {
     required this.moves,
     required this.parMoves,
     required this.stars,
+    this.xpGained = 0,
+    this.hintsGained = 0,
+    this.newlyUnlocked = const [],
     required this.hasNextLevel,
     required this.onReplay,
     required this.onNextLevel,
@@ -37,7 +44,7 @@ class VictoryDialog extends StatelessWidget {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+        padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
         decoration: BoxDecoration(
           color: AppTheme.bgCard,
           borderRadius: BorderRadius.circular(28),
@@ -63,7 +70,7 @@ class VictoryDialog extends StatelessWidget {
               ),
               child: Text(
                 'УРОВЕНЬ $levelId • $levelTitle',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppTheme.emerald,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -71,16 +78,16 @@ class VictoryDialog extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Text(
               headline,
               style: const TextStyle(
                 color: AppTheme.textPrimary,
-                fontSize: 28,
+                fontSize: 27,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(3, (i) {
@@ -89,7 +96,7 @@ class VictoryDialog extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Icon(
                     earned ? Icons.star_rounded : Icons.star_outline_rounded,
-                    size: i == 1 ? 52 : 42,
+                    size: i == 1 ? 50 : 40,
                     color: earned ? AppTheme.gold : AppTheme.textMuted,
                     shadows: earned
                         ? [
@@ -103,9 +110,9 @@ class VictoryDialog extends StatelessWidget {
                 );
               }),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
               decoration: BoxDecoration(
                 color: AppTheme.bgSurface,
                 borderRadius: BorderRadius.circular(16),
@@ -116,14 +123,48 @@ class VictoryDialog extends StatelessWidget {
                   _StatChip(label: 'Ходы', value: '$moves'),
                   Container(
                     width: 1,
-                    height: 28,
+                    height: 26,
                     color: AppTheme.tileEmptyBorder,
                   ),
                   _StatChip(label: 'Цель (3★)', value: '≤ $parMoves'),
                 ],
               ),
             ),
-            const SizedBox(height: 22),
+            if (xpGained > 0 || hintsGained > 0) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (xpGained > 0)
+                    _MiniBadge(
+                      color: AppTheme.gold,
+                      text: '+$xpGained XP',
+                    ),
+                  if (hintsGained > 0)
+                    _MiniBadge(
+                      color: AppTheme.cyan,
+                      text: '+$hintsGained 💡',
+                    ),
+                ],
+              ),
+            ],
+            if (newlyUnlocked.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ...newlyUnlocked.map(
+                (a) => Text(
+                  '🏆 Достижение: ${a.titleRu}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppTheme.gold,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
             if (hasNextLevel && onNextLevel != null)
               SizedBox(
                 width: double.infinity,
@@ -152,8 +193,8 @@ class VictoryDialog extends StatelessWidget {
                     onPressed: onReplay,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.textPrimary,
-                      side: const BorderSide(color: AppTheme.tileEmptyBorder),
-                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      side: BorderSide(color: AppTheme.tileEmptyBorder),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -168,8 +209,8 @@ class VictoryDialog extends StatelessWidget {
                     onPressed: onChapters,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.textPrimary,
-                      side: const BorderSide(color: AppTheme.tileEmptyBorder),
-                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      side: BorderSide(color: AppTheme.tileEmptyBorder),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -181,6 +222,33 @@ class VictoryDialog extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniBadge extends StatelessWidget {
+  final Color color;
+  final String text;
+
+  const _MiniBadge({required this.color, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );

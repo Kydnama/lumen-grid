@@ -26,7 +26,7 @@ class ChaptersScreen extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 16),
                 child: Row(
                   children: [
-                    const Icon(Icons.star_rounded, color: AppTheme.gold, size: 18),
+                    Icon(Icons.star_rounded, color: AppTheme.gold, size: 18),
                     const SizedBox(width: 4),
                     Text(
                       '${progressStore.totalStars}/${progressStore.maxTotalStars}',

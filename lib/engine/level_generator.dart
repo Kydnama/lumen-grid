@@ -7,6 +7,7 @@ import 'ray_tracer.dart';
 
 enum EndlessDifficulty {
   easy,
+  medium,
   hard,
   extra;
 
@@ -14,6 +15,8 @@ enum EndlessDifficulty {
     switch (this) {
       case EndlessDifficulty.easy:
         return 'Лёгкий';
+      case EndlessDifficulty.medium:
+        return 'Средний';
       case EndlessDifficulty.hard:
         return 'Сложный';
       case EndlessDifficulty.extra:
@@ -25,6 +28,8 @@ enum EndlessDifficulty {
     switch (this) {
       case EndlessDifficulty.easy:
         return 6;
+      case EndlessDifficulty.medium:
+        return 7;
       case EndlessDifficulty.hard:
         return 8;
       case EndlessDifficulty.extra:
@@ -36,18 +41,72 @@ enum EndlessDifficulty {
     switch (this) {
       case EndlessDifficulty.easy:
         return BeamColor.gold;
-      case EndlessDifficulty.hard:
+      case EndlessDifficulty.medium:
         return BeamColor.cyan;
-      case EndlessDifficulty.extra:
+      case EndlessDifficulty.hard:
         return BeamColor.magenta;
+      case EndlessDifficulty.extra:
+        return BeamColor.cyan;
+    }
+  }
+
+  int get baseXp {
+    switch (this) {
+      case EndlessDifficulty.easy:
+        return 25;
+      case EndlessDifficulty.medium:
+        return 40;
+      case EndlessDifficulty.hard:
+        return 60;
+      case EndlessDifficulty.extra:
+        return 90;
     }
   }
 }
 
-/// Constructive procedural puzzle generator for 6x6 (Easy), 8x8 (Hard),
-/// and 9x9 (Extra) grids with strict [RayTracer] verification.
+/// Constructive procedural puzzle generator for 6x6 (Easy), 7x7 (Medium),
+/// 8x8 (Hard), and 9x9 (Extra) grids + deterministic Daily Challenge puzzles.
 class LevelGenerator {
   const LevelGenerator._();
+
+  static String dateKey(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  /// Generates a deterministic Daily Challenge puzzle unique to [date].
+  static LevelDefinition generateDaily(DateTime date) {
+    final seed = date.year * 10000 + date.month * 100 + date.day;
+    // Rotate between 7x7 Medium and 8x8 Hard by weekday (weekends are Extra 9x9!)
+    final diff = date.weekday == DateTime.sunday
+        ? EndlessDifficulty.extra
+        : (date.weekday >= DateTime.friday
+            ? EndlessDifficulty.hard
+            : EndlessDifficulty.medium);
+    final raw = generate(
+      difficulty: diff,
+      seed: seed * 7919 + 1337,
+      puzzleNumber: date.day,
+    );
+    return LevelDefinition(
+      id: 9000 + date.day,
+      chapter: raw.chapter,
+      title: 'День ${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')} (${diff.gridSize}×${diff.gridSize})',
+      tip: 'Ежедневное испытание: зажгите все кристаллы-мишени и получите +120 XP и +2 подсказки!',
+      rows: raw.rows,
+      cols: raw.cols,
+      parMoves: raw.parMoves,
+      walls: raw.walls,
+      voids: raw.voids,
+      emitters: raw.emitters,
+      targets: raw.targets,
+      portals: raw.portals,
+      initialPieces: raw.initialPieces,
+      solution: raw.solution,
+    );
+  }
 
   static LevelDefinition generate({
     required EndlessDifficulty difficulty,
@@ -55,7 +114,7 @@ class LevelGenerator {
     int puzzleNumber = 1,
   }) {
     final rng = math.Random(seed);
-    for (int attempt = 0; attempt < 140; attempt++) {
+    for (int attempt = 0; attempt < 150; attempt++) {
       final candidate = _tryGenerate(
         difficulty: difficulty,
         rng: rng,
@@ -64,17 +123,7 @@ class LevelGenerator {
       if (candidate != null) return candidate;
     }
 
-    // Safe fallback matching grid size / difficulty chapter.
-    final pool = kLevels.where((l) {
-      switch (difficulty) {
-        case EndlessDifficulty.easy:
-          return l.rows == 6;
-        case EndlessDifficulty.hard:
-          return l.rows == 8;
-        case EndlessDifficulty.extra:
-          return l.rows == 9;
-      }
-    }).toList();
+    final pool = kLevels.where((l) => l.rows == difficulty.gridSize).toList();
     final fallback = pool.isNotEmpty
         ? pool[seed.abs() % pool.length]
         : kLevels.last;
@@ -103,25 +152,28 @@ class LevelGenerator {
     final size = difficulty.gridSize;
     final bounces = switch (difficulty) {
       EndlessDifficulty.easy => 3 + rng.nextInt(2), // 3..4 on 6x6
+      EndlessDifficulty.medium => 4 + rng.nextInt(2), // 4..5 on 7x7
       EndlessDifficulty.hard => 5 + rng.nextInt(2), // 5..6 on 8x8
       EndlessDifficulty.extra => 6 + rng.nextInt(3), // 6..8 on 9x9
     };
     final maxSplitters = switch (difficulty) {
       EndlessDifficulty.easy => 0,
+      EndlessDifficulty.medium => 1,
       EndlessDifficulty.hard => 1,
       EndlessDifficulty.extra => 2,
     };
     final maxPortals = switch (difficulty) {
       EndlessDifficulty.easy => 0,
+      EndlessDifficulty.medium => 1,
       EndlessDifficulty.hard => 1,
       EndlessDifficulty.extra => 2,
     };
-    final allowFilter = difficulty == EndlessDifficulty.extra;
+    final allowFilter =
+        difficulty == EndlessDifficulty.hard || difficulty == EndlessDifficulty.extra;
 
     bool inBounds(CellCoord c) =>
         c.row >= 0 && c.row < size && c.col >= 0 && c.col < size;
 
-    // 1. Choose a border cell for the emitter pointing inward.
     final edge = rng.nextInt(4);
     late CellCoord emitterCoord;
     late Direction curDir;
@@ -182,7 +234,6 @@ class LevelGenerator {
           : MirrorOrientation.backslash;
     }
 
-    // 2. Constructive multi-bounce optical ray walk.
     for (int b = 0; b < bounces; b++) {
       final forward = scanForward(curCoord, curDir);
       if (forward.isEmpty) return null;
@@ -190,8 +241,10 @@ class LevelGenerator {
       final turnOptions = <(CellCoord, Direction, int)>[];
       for (int i = 0; i < forward.length; i++) {
         final cand = forward[i];
-        // Prefer longer legs on big grids for cleaner layout
-        if (size >= 8 && forward.length >= 3 && i == 0 && rng.nextDouble() < 0.65) {
+        if (size >= 8 &&
+            forward.length >= 3 &&
+            i == 0 &&
+            rng.nextDouble() < 0.65) {
           continue;
         }
         for (final perp in perpendicular(curDir)) {
@@ -213,12 +266,11 @@ class LevelGenerator {
         rayCells.add(forward[i]);
       }
 
-      // Optional mid-leg color filter on Extra mode before a splitter/target
       if (allowFilter &&
           filtersPlaced == 0 &&
           b >= 2 &&
           turnIdx >= 2 &&
-          rng.nextDouble() < 0.45) {
+          rng.nextDouble() < 0.4) {
         final filterCell = forward[turnIdx - 1];
         if (!occupied.contains(filterCell)) {
           final nextColor =
@@ -240,7 +292,6 @@ class LevelGenerator {
         }
       }
 
-      // Optionally place a splitter so straight branch lights a crystal target.
       bool makeSplitter = false;
       CellCoord? straightTargetCoord;
       if (splittersPlaced < maxSplitters && turnIdx + 1 < forward.length) {
@@ -287,7 +338,6 @@ class LevelGenerator {
       curCoord = turnCoord;
       curDir = nextDir;
 
-      // Optional portal pair jump on Hard/Extra grids.
       if (portalsPlaced < maxPortals &&
           b < bounces - 1 &&
           rng.nextDouble() < 0.55) {
@@ -305,7 +355,7 @@ class LevelGenerator {
               }
               final dist = (candB.row - portalA.row).abs() +
                   (candB.col - portalA.col).abs();
-              if (dist < 4) continue;
+              if (dist < 3) continue;
               if (scanForward(candB, curDir).length >= 2) {
                 bCandidates.add(candB);
               }
@@ -330,12 +380,12 @@ class LevelGenerator {
       }
     }
 
-    // 3. Final leg: optional color filter + final target crystal.
     final finalLeg = scanForward(curCoord, curDir);
     if (finalLeg.isEmpty) return null;
 
     int targetStartIdx = 0;
-    if (allowFilter && filtersPlaced < 2 && finalLeg.length >= 2) {
+    final maxFilters = difficulty == EndlessDifficulty.extra ? 2 : 1;
+    if (allowFilter && filtersPlaced < maxFilters && finalLeg.length >= 2) {
       final filterCoord = finalLeg[0];
       final newColor = curColor == BeamColor.cyan
           ? BeamColor.magenta
@@ -374,17 +424,15 @@ class LevelGenerator {
     );
     occupied.add(finalTargetCoord);
 
-    // Ensure rich target count per difficulty (Easy: 2, Hard: 3, Extra: 4).
     final desiredTargets = switch (difficulty) {
       EndlessDifficulty.easy => 2,
+      EndlessDifficulty.medium => 3,
       EndlessDifficulty.hard => 3,
       EndlessDifficulty.extra => 4,
     };
     if (targets.length < desiredTargets) {
-      final extraCandidates = rayCells
-          .where((c) => !occupied.contains(c))
-          .toList()
-        ..shuffle(rng);
+      final extraCandidates =
+          rayCells.where((c) => !occupied.contains(c)).toList()..shuffle(rng);
       for (final extraCoord in extraCandidates) {
         if (targets.length >= desiredTargets) break;
         targetCounter++;
@@ -399,7 +447,6 @@ class LevelGenerator {
       }
     }
 
-    // 4. Add walls and voids strictly outside `rayCells` and `occupied`.
     final freeBgCells = <CellCoord>[];
     for (int r = 0; r < size; r++) {
       for (int c = 0; c < size; c++) {
@@ -413,6 +460,7 @@ class LevelGenerator {
 
     final wallCount = switch (difficulty) {
       EndlessDifficulty.easy => math.min(5, freeBgCells.length ~/ 3),
+      EndlessDifficulty.medium => math.min(7, freeBgCells.length ~/ 3),
       EndlessDifficulty.hard => math.min(10, freeBgCells.length ~/ 3),
       EndlessDifficulty.extra => math.min(14, freeBgCells.length ~/ 3),
     };
@@ -421,12 +469,12 @@ class LevelGenerator {
     final remainingForVoids = freeBgCells.skip(wallCount).toList();
     final voidCount = switch (difficulty) {
       EndlessDifficulty.easy => math.min(2, remainingForVoids.length ~/ 5),
+      EndlessDifficulty.medium => math.min(3, remainingForVoids.length ~/ 4),
       EndlessDifficulty.hard => math.min(5, remainingForVoids.length ~/ 4),
       EndlessDifficulty.extra => math.min(7, remainingForVoids.length ~/ 4),
     };
     final voids = remainingForVoids.take(voidCount).toSet();
 
-    // 5. Scramble pieces into initialPieces and record exact SolutionPlacements.
     final staticBlocked = <CellCoord>{
       ...walls,
       ...voids,
@@ -452,6 +500,7 @@ class LevelGenerator {
 
     final movableBudget = switch (difficulty) {
       EndlessDifficulty.easy => 2,
+      EndlessDifficulty.medium => 2,
       EndlessDifficulty.hard => 3,
       EndlessDifficulty.extra => 4,
     };
@@ -542,6 +591,7 @@ class LevelGenerator {
 
     final minPar = switch (difficulty) {
       EndlessDifficulty.easy => 3,
+      EndlessDifficulty.medium => 4,
       EndlessDifficulty.hard => 5,
       EndlessDifficulty.extra => 6,
     };
@@ -551,7 +601,9 @@ class LevelGenerator {
       id: 1000 + puzzleNumber,
       chapter: difficulty == EndlessDifficulty.easy
           ? 1
-          : (difficulty == EndlessDifficulty.hard ? 2 : 4),
+          : (difficulty == EndlessDifficulty.medium
+              ? 2
+              : (difficulty == EndlessDifficulty.hard ? 3 : 4)),
       title: '${difficulty.labelRu} #$puzzleNumber',
       rows: size,
       cols: size,

@@ -364,10 +364,10 @@ class _OpticalBoardPainter extends CustomPainter {
 
   void _drawWallTile(Canvas canvas, RRect rrect, Rect inner) {
     final fill = Paint()
-      ..shader = const LinearGradient(
+      ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF232F4D), AppTheme.tileWall],
+        colors: [const Color(0xFF232F4D), AppTheme.tileWall],
       ).createShader(inner);
     canvas.drawRRect(rrect, fill);
 

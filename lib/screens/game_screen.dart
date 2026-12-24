@@ -28,6 +28,7 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   late final GameController _controller;
   int _prevLitCount = 0;
+  bool _usedHintThisRun = false;
   Timer? _victoryTimer;
 
   @override
@@ -71,14 +72,16 @@ class _GameScreenState extends State<GameScreen> {
       SoundEngine.instance.playVictory();
       final level = _controller.level;
       final moves = _controller.moves;
+      final usedHint = _usedHintThisRun;
 
       _victoryTimer?.cancel();
       _victoryTimer = Timer(const Duration(milliseconds: 460), () async {
         if (!mounted) return;
-        final earnedStars = await widget.progressStore.recordCompletion(
+        final reward = await widget.progressStore.recordCompletion(
           levelId: level.id,
           moves: moves,
           parMoves: level.parMoves,
+          usedHint: usedHint,
         );
         if (!mounted) return;
         _showVictoryDialog(
@@ -86,7 +89,7 @@ class _GameScreenState extends State<GameScreen> {
           levelTitle: level.title,
           moves: moves,
           parMoves: level.parMoves,
-          stars: earnedStars,
+          reward: reward,
         );
       });
     }
@@ -97,7 +100,7 @@ class _GameScreenState extends State<GameScreen> {
     required String levelTitle,
     required int moves,
     required int parMoves,
-    required int stars,
+    required CompletionReward reward,
   }) {
     final hasNext = levelId < kLevels.length;
     showDialog<void>(
@@ -108,16 +111,21 @@ class _GameScreenState extends State<GameScreen> {
         levelTitle: levelTitle,
         moves: moves,
         parMoves: parMoves,
-        stars: stars,
+        stars: reward.earnedStars,
+        xpGained: reward.xpGained,
+        hintsGained: reward.hintsGained,
+        newlyUnlocked: reward.newlyUnlocked,
         hasNextLevel: hasNext,
         onReplay: () {
           Navigator.of(ctx).pop();
+          _usedHintThisRun = false;
           _controller.reset();
           _prevLitCount = _controller.currentTrace.litTargetIds.length;
         },
         onNextLevel: hasNext
             ? () {
                 Navigator.of(ctx).pop();
+                _usedHintThisRun = false;
                 _controller.loadLevel(levelById(levelId + 1));
                 _prevLitCount = _controller.currentTrace.litTargetIds.length;
               }
@@ -156,7 +164,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  void _requestHint() {
+  Future<void> _requestHint() async {
     _hapticLight();
     if (_controller.activeHint != null) {
       final applied = _controller.applyActiveHint();
@@ -165,9 +173,26 @@ class _GameScreenState extends State<GameScreen> {
         return;
       }
     }
-    SoundEngine.instance.playHint();
+    if (widget.progressStore.hintCharges <= 0) {
+      SoundEngine.instance.playInvalid();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Нет зарядов подсказок! Проходите уровни на 3★, День или ачивки, чтобы пополнить.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     final hint = _controller.requestHint();
-    if (hint == null && mounted) {
+    if (hint != null) {
+      _usedHintThisRun = true;
+      await widget.progressStore.spendHintCharge();
+      SoundEngine.instance.playHint();
+    } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Уровень уже решён!')),
       );
@@ -177,7 +202,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: Listenable.merge([_controller, widget.progressStore]),
       builder: (context, _) {
         final level = _controller.level;
         final trace = _controller.displayTrace;
@@ -228,7 +253,6 @@ class _GameScreenState extends State<GameScreen> {
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
               child: Column(
                 children: [
-                  // HUD Stats row
                   Row(
                     children: [
                       Expanded(
@@ -256,7 +280,6 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Goal, Tip, or Interactive Hint Banner
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 200),
                     child: Container(
@@ -334,7 +357,6 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                   ),
 
-                  // Optical Grid Board
                   Expanded(
                     child: Center(
                       child: ConstrainedBox(
@@ -364,7 +386,6 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                   ),
 
-                  // Bottom Action Dock
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -404,7 +425,9 @@ class _GameScreenState extends State<GameScreen> {
                           icon: isHintBanner
                               ? Icons.auto_fix_high_rounded
                               : Icons.lightbulb_outline_rounded,
-                          label: isHintBanner ? 'Выполнить' : 'Подсказка',
+                          label: isHintBanner
+                              ? 'Выполнить'
+                              : 'Подсказка (${widget.progressStore.hintCharges})',
                           accent: isHintBanner ? AppTheme.emerald : AppTheme.gold,
                           onTap: _requestHint,
                         ),
@@ -521,17 +544,17 @@ class _DockButton extends StatelessWidget {
       onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(14),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 23),
+            Icon(icon, color: color, size: 22),
             const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),

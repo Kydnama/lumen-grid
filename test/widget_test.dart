@@ -29,7 +29,6 @@ void main() {
       expect(hint.needsRotate, isTrue);
       expect(hint.needsMove, isFalse);
 
-      // Apply hint solves Level 1 directly
       expect(controller.applyActiveHint(), isTrue);
       expect(controller.isSolved, isTrue);
     });
@@ -67,7 +66,7 @@ void main() {
   });
 
   group('ProgressStore logic', () {
-    test('computes stars and unlocks chapter start levels immediately',
+    test('computes stars, XP, hint charges, and unlocks chapter start levels',
         () async {
       final store = ProgressStore.inMemory();
       expect(store.isLevelUnlocked(1), isTrue);
@@ -77,12 +76,13 @@ void main() {
       expect(store.isLevelUnlocked(2), isFalse);
       expect(store.nextPlayableLevelId, 1);
 
-      final stars = await store.recordCompletion(
+      final reward = await store.recordCompletion(
         levelId: 1,
         moves: 1,
         parMoves: 1,
       );
-      expect(stars, 3);
+      expect(reward.earnedStars, 3);
+      expect(reward.xpGained, greaterThan(0));
       expect(store.totalStars, 3);
       expect(store.isLevelUnlocked(2), isTrue);
       expect(store.nextPlayableLevelId, 2);
@@ -92,14 +92,15 @@ void main() {
         moves: 5,
         parMoves: 1,
       );
-      expect(worse, 1);
+      expect(worse.earnedStars, 1);
       expect(store.starsFor(1), 3);
       expect(store.bestMovesFor(1), 1);
     });
   });
 
   group('Widget smoke tests', () {
-    testWidgets('launches HomeScreen, opens Level 1, and requests & applies hint',
+    testWidgets(
+        'launches HomeScreen, opens Level 1, and requests & applies hint',
         (tester) async {
       final store = ProgressStore.inMemory();
       await tester.pumpWidget(LumenGridApp(progressStore: store));
@@ -113,9 +114,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.text('Первый луч'), findsOneWidget);
-      expect(find.text('Подсказка'), findsOneWidget);
+      expect(find.textContaining('Подсказка'), findsOneWidget);
 
-      await tester.tap(find.text('Подсказка'));
+      await tester.tap(find.textContaining('Подсказка'));
       await tester.pump();
 
       expect(

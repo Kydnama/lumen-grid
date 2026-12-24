@@ -16,7 +16,7 @@ class EndlessScreen extends StatefulWidget {
   const EndlessScreen({
     super.key,
     required this.progressStore,
-    this.initialDifficulty = EndlessDifficulty.easy,
+    this.initialDifficulty = EndlessDifficulty.medium,
   });
 
   @override
@@ -29,6 +29,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
   int _puzzleCounter = 1;
   int _seedBase = DateTime.now().millisecondsSinceEpoch;
   int _prevLitCount = 0;
+  bool _usedHintThisRun = false;
   Timer? _victoryTimer;
 
   @override
@@ -70,6 +71,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
     if (skipped) {
       widget.progressStore.recordEndlessSkipped();
     }
+    _usedHintThisRun = false;
     _puzzleCounter++;
     _seedBase = DateTime.now().millisecondsSinceEpoch + _puzzleCounter * 3137;
     final next = LevelGenerator.generate(
@@ -103,14 +105,20 @@ class _EndlessScreenState extends State<EndlessScreen> {
       SoundEngine.instance.playVictory();
       final moves = _controller.moves;
       final par = _controller.level.parMoves;
+      final diff = _difficulty;
+      final usedHint = _usedHintThisRun;
 
       _victoryTimer?.cancel();
       _victoryTimer = Timer(const Duration(milliseconds: 460), () async {
         if (!mounted) return;
-        await widget.progressStore.recordEndlessSolved();
-        if (!mounted) return;
         final stars = ProgressStore.computeStars(moves, par);
-        _showSolvedDialog(moves: moves, parMoves: par, stars: stars);
+        final reward = await widget.progressStore.recordEndlessSolved(
+          difficulty: diff,
+          earnedStars: stars,
+          usedHint: usedHint,
+        );
+        if (!mounted) return;
+        _showSolvedDialog(moves: moves, parMoves: par, reward: reward);
       });
     }
   }
@@ -118,8 +126,9 @@ class _EndlessScreenState extends State<EndlessScreen> {
   void _showSolvedDialog({
     required int moves,
     required int parMoves,
-    required int stars,
+    required CompletionReward reward,
   }) {
+    final stars = reward.earnedStars;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -147,7 +156,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
             children: [
               Text(
                 'СЕРИЯ: ${widget.progressStore.endlessCurrentStreak} 🔥',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppTheme.gold,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -178,7 +187,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
                   );
                 }),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Text(
                 'Ходы: $moves  •  Цель (3★): ≤ $parMoves',
                 style: const TextStyle(
@@ -186,7 +195,28 @@ class _EndlessScreenState extends State<EndlessScreen> {
                   fontSize: 13,
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 10),
+              Text(
+                '+${reward.xpGained} XP${reward.hintsGained > 0 ? '  •  +${reward.hintsGained} 💡' : ''}',
+                style: TextStyle(
+                  color: AppTheme.cyan,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+              for (final a in reward.newlyUnlocked)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    '🏆 Достижение: ${a.titleRu}',
+                    style: TextStyle(
+                      color: AppTheme.gold,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -237,7 +267,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
     );
   }
 
-  void _requestHint() {
+  Future<void> _requestHint() async {
     _hapticLight();
     if (_controller.activeHint != null) {
       final applied = _controller.applyActiveHint();
@@ -246,9 +276,26 @@ class _EndlessScreenState extends State<EndlessScreen> {
         return;
       }
     }
-    SoundEngine.instance.playHint();
+    if (widget.progressStore.hintCharges <= 0) {
+      SoundEngine.instance.playInvalid();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Заряды подсказок закончились! Получайте их за 3★, серии из 3 побед и Испытание дня.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     final hint = _controller.requestHint();
-    if (hint == null && mounted) {
+    if (hint != null) {
+      _usedHintThisRun = true;
+      await widget.progressStore.spendHintCharge();
+      SoundEngine.instance.playHint();
+    } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Уровень уже решён!')),
       );
@@ -307,24 +354,24 @@ class _EndlessScreenState extends State<EndlessScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
               child: Column(
                 children: [
-                  // Difficulty selector chips: 6x6 Easy, 8x8 Hard, 9x9 Extra
+                  // 4 Difficulty selector chips: 6x6, 7x7, 8x8, 9x9
                   Row(
                     children: EndlessDifficulty.values.map((diff) {
                       final selected = diff == _difficulty;
                       final c = AppTheme.beamColor(diff.accent);
                       return Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
                           child: InkWell(
                             onTap: () => _switchDifficulty(diff),
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(12),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              padding: const EdgeInsets.symmetric(vertical: 7),
                               decoration: BoxDecoration(
                                 color: selected
                                     ? c.withValues(alpha: 0.2)
                                     : AppTheme.bgCard,
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: selected
                                       ? c
@@ -332,14 +379,31 @@ class _EndlessScreenState extends State<EndlessScreen> {
                                   width: selected ? 1.6 : 1,
                                 ),
                               ),
-                              child: Text(
-                                '${diff.labelRu} ${diff.gridSize}×${diff.gridSize}',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: selected ? c : AppTheme.textSecondary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    '${diff.gridSize}×${diff.gridSize}',
+                                    style: TextStyle(
+                                      color: selected
+                                          ? c
+                                          : AppTheme.textPrimary,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    diff.labelRu,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: selected
+                                          ? c
+                                          : AppTheme.textSecondary,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -347,7 +411,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 9),
 
                   // Streak / Targets / Moves bar
                   Row(
@@ -383,9 +447,9 @@ class _EndlessScreenState extends State<EndlessScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 8),
 
-                  // Goal or Interactive Hint Banner with Apply action
+                  // Goal or Interactive Hint Banner
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 200),
                     child: Container(
@@ -496,7 +560,7 @@ class _EndlessScreenState extends State<EndlessScreen> {
                   // Bottom Dock
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 8,
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
@@ -533,7 +597,9 @@ class _EndlessScreenState extends State<EndlessScreen> {
                           icon: isHintBanner
                               ? Icons.auto_fix_high_rounded
                               : Icons.lightbulb_outline_rounded,
-                          label: isHintBanner ? 'Выполнить' : 'Подсказка',
+                          label: isHintBanner
+                              ? 'Выполнить'
+                              : 'Подсказка (${widget.progressStore.hintCharges})',
                           accent: isHintBanner ? AppTheme.emerald : AppTheme.gold,
                           onTap: _requestHint,
                         ),
@@ -648,17 +714,17 @@ class _EndlessDockBtn extends StatelessWidget {
       onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(14),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 23),
+            Icon(icon, color: color, size: 22),
             const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),

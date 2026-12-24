@@ -5,9 +5,13 @@ import '../services/progress_store.dart';
 import '../services/sound_engine.dart';
 import '../theme/app_theme.dart';
 import '../widgets/how_to_play_sheet.dart';
+import 'blitz_screen.dart';
 import 'chapters_screen.dart';
+import 'daily_screen.dart';
+import 'duel_screen.dart';
 import 'endless_screen.dart';
 import 'game_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final ProgressStore progressStore;
@@ -56,10 +60,45 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  void _openDaily() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DailyScreen(progressStore: widget.progressStore),
+      ),
+    );
+  }
+
+  void _openBlitz() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => BlitzScreen(progressStore: widget.progressStore),
+      ),
+    );
+  }
+
+  void _openDuel() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DuelScreen(progressStore: widget.progressStore),
+      ),
+    );
+  }
+
   void _openChapters() {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ChaptersScreen(progressStore: widget.progressStore),
+      ),
+    );
+  }
+
+  void _openProfile({int initialTab = 0}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProfileScreen(
+          progressStore: widget.progressStore,
+          initialTab: initialTab,
+        ),
       ),
     );
   }
@@ -82,9 +121,10 @@ class _HomeScreenState extends State<HomeScreen>
           listenable: widget.progressStore,
           builder: (context, _) {
             return Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppTheme.bgSurface,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
                 border: Border(top: BorderSide(color: AppTheme.tileEmptyBorder)),
               ),
               padding: const EdgeInsets.fromLTRB(22, 14, 22, 28),
@@ -155,9 +195,10 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       value: widget.progressStore.hapticsEnabled,
                       activeThumbColor: AppTheme.gold,
-                      onChanged: (v) => widget.progressStore.setHapticsEnabled(v),
+                      onChanged: (v) =>
+                          widget.progressStore.setHapticsEnabled(v),
                     ),
-                    const Divider(color: AppTheme.tileEmptyBorder),
+                    Divider(color: AppTheme.tileEmptyBorder),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(
@@ -172,7 +213,7 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
                       subtitle: const Text(
-                        'Удалить все локальные звёзды и рекорды',
+                        'Удалить звёзды, достижения, ранги и серии',
                         style: TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,
@@ -185,7 +226,7 @@ class _HomeScreenState extends State<HomeScreen>
                             backgroundColor: AppTheme.bgCard,
                             title: const Text('Сбросить прогресс?'),
                             content: const Text(
-                              'Все пройденные уровни, звёзды и серия бесконечного режима будут очищены.',
+                              'Все пройденные уровни, звёзды, достижения и рекорды будут очищены.',
                             ),
                             actions: [
                               TextButton(
@@ -240,56 +281,93 @@ class _HomeScreenState extends State<HomeScreen>
                 final store = widget.progressStore;
                 final nextId = store.nextPlayableLevelId;
                 final hasStarted = store.completedCount > 0;
+                final rank = store.currentRank;
+                final dailyDone = store.isDailyCompleted(DateTime.now());
 
                 return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                   child: Column(
                     children: [
-                      // Top bar
+                      // Top meta bar: Rank pill, Stars, Hint Charges, Settings
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => _openProfile(initialTab: 0),
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.bgCard.withValues(alpha: 0.88),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: AppTheme.gold.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(rank.icon,
+                                        color: AppTheme.gold, size: 17),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        '${rank.titleRu} • ${store.xp} XP',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: AppTheme.textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           _BadgePill(
                             icon: Icons.star_rounded,
                             iconColor: AppTheme.gold,
-                            text: '${store.totalStars} / ${store.maxTotalStars}',
+                            text: '${store.totalStars}',
+                            onTap: () => _openProfile(initialTab: 1),
                           ),
-                          Row(
-                            children: [
-                              if (store.endlessBestStreak > 0) ...[
-                                _BadgePill(
-                                  icon: Icons.local_fire_department_rounded,
-                                  iconColor: AppTheme.cyan,
-                                  text: '${store.endlessBestStreak}',
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              IconButton(
-                                onPressed: _openSettings,
-                                tooltip: 'Настройки',
-                                style: IconButton.styleFrom(
-                                  backgroundColor:
-                                      AppTheme.bgCard.withValues(alpha: 0.8),
-                                  side: const BorderSide(
-                                    color: AppTheme.tileEmptyBorder,
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.tune_rounded,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(width: 6),
+                          _BadgePill(
+                            icon: Icons.lightbulb_rounded,
+                            iconColor: AppTheme.cyan,
+                            text: '${store.hintCharges}',
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            onPressed: _openSettings,
+                            tooltip: 'Настройки',
+                            style: IconButton.styleFrom(
+                              backgroundColor:
+                                  AppTheme.bgCard.withValues(alpha: 0.85),
+                              side: BorderSide(color: AppTheme.tileEmptyBorder),
+                              padding: const EdgeInsets.all(8),
+                              minimumSize: const Size(38, 38),
+                            ),
+                            icon: const Icon(
+                              Icons.tune_rounded,
+                              color: AppTheme.textPrimary,
+                              size: 20,
+                            ),
                           ),
                         ],
                       ),
 
                       const Spacer(flex: 2),
 
-                      // Emblem & Title
+                      // Hero Emblem & Title
                       Container(
-                        width: 84,
-                        height: 84,
+                        width: 72,
+                        height: 72,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: RadialGradient(
@@ -304,43 +382,33 @@ class _HomeScreenState extends State<HomeScreen>
                             width: 1.5,
                           ),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.diamond_outlined,
-                          size: 42,
+                          size: 36,
                           color: AppTheme.gold,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 12),
                       const Text(
                         'LUMEN GRID',
                         style: TextStyle(
                           color: AppTheme.textPrimary,
-                          fontSize: 36,
+                          fontSize: 32,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 4,
+                          letterSpacing: 3.6,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Зеркала, призмы и свет',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 16,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 4),
                       Text(
-                        'Кампания: ${store.completedCount} из ${kLevels.length}'
-                        '${store.endlessSolvedTotal > 0 ? '  •  Бесконечный: ${store.endlessSolvedTotal}' : ''}',
+                        'Кампания: ${store.completedCount}/${kLevels.length}  •  Ачивки: ${store.unlockedAchievements.length}/16',
                         style: const TextStyle(
-                          color: AppTheme.textMuted,
+                          color: AppTheme.textSecondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
 
-                      const Spacer(flex: 3),
+                      const Spacer(flex: 2),
 
                       // Primary CTA — Campaign
                       SizedBox(
@@ -350,12 +418,13 @@ class _HomeScreenState extends State<HomeScreen>
                           style: FilledButton.styleFrom(
                             backgroundColor: AppTheme.gold,
                             foregroundColor: AppTheme.bgDeep,
-                            padding: const EdgeInsets.symmetric(vertical: 17),
+                            padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(18),
                             ),
                             elevation: 8,
-                            shadowColor: AppTheme.goldGlow.withValues(alpha: 0.5),
+                            shadowColor:
+                                AppTheme.goldGlow.withValues(alpha: 0.5),
                           ),
                           icon: const Icon(Icons.play_arrow_rounded, size: 26),
                           label: Text(
@@ -369,91 +438,93 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 11),
+                      const SizedBox(height: 12),
 
-                      // Endless Generator Mode CTA
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: _openEndless,
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: AppTheme.cyan.withValues(alpha: 0.12),
-                            foregroundColor: AppTheme.cyan,
-                            side: BorderSide(
-                              color: AppTheme.cyan.withValues(alpha: 0.55),
-                              width: 1.4,
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 15),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          icon: const Icon(Icons.all_inclusive_rounded, size: 22),
-                          label: const Text(
-                            'Бесконечный генератор',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 11),
-
-                      // Secondary buttons
+                      // 2x2 Game Modes Grid
                       Row(
                         children: [
                           Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _openChapters,
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor:
-                                    AppTheme.bgCard.withValues(alpha: 0.72),
-                                foregroundColor: AppTheme.textPrimary,
-                                side: const BorderSide(
-                                  color: AppTheme.tileEmptyBorder,
-                                ),
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              icon: const Icon(Icons.grid_view_rounded, size: 20),
-                              label: const Text(
-                                'Главы',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
+                            child: _ModeCard(
+                              icon: Icons.all_inclusive_rounded,
+                              accent: AppTheme.cyan,
+                              title: 'Бесконечный',
+                              subtitle: '6×6 • 7×7 • 8×8 • 9×9',
+                              onTap: _openEndless,
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _openHowToPlay,
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor:
-                                    AppTheme.bgCard.withValues(alpha: 0.72),
-                                foregroundColor: AppTheme.textPrimary,
-                                side: const BorderSide(
-                                  color: AppTheme.tileEmptyBorder,
-                                ),
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.help_outline_rounded,
-                                size: 20,
-                              ),
-                              label: const Text(
-                                'Правила',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
+                            child: _ModeCard(
+                              icon: dailyDone
+                                  ? Icons.verified_rounded
+                                  : Icons.today_rounded,
+                              accent:
+                                  dailyDone ? AppTheme.emerald : AppTheme.gold,
+                              title: 'День',
+                              subtitle: dailyDone
+                                  ? 'Пройдено ✓ (${store.dailyCurrentStreak()}🔥)'
+                                  : '+120 XP • +2 💡',
+                              onTap: _openDaily,
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _ModeCard(
+                              icon: Icons.timer_rounded,
+                              accent: AppTheme.magenta,
+                              title: 'Блиц 3 мин',
+                              subtitle: store.blitzBestScore > 0
+                                  ? 'Рекорд: ${store.blitzBestScore}'
+                                  : 'На время и очки',
+                              onTap: _openBlitz,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _ModeCard(
+                              icon: Icons.groups_rounded,
+                              accent: AppTheme.emerald,
+                              title: 'Дуэль 1 на 1',
+                              subtitle: 'С другом: 60с → 50с…',
+                              onTap: _openDuel,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Compact Bottom Row
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _FooterBtn(
+                              icon: Icons.grid_view_rounded,
+                              label: 'Главы',
+                              onTap: _openChapters,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _FooterBtn(
+                              icon: Icons.palette_rounded,
+                              label: 'Темы',
+                              onTap: () => _openProfile(initialTab: 1),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _FooterBtn(
+                              icon: Icons.help_outline_rounded,
+                              label: 'Правила',
+                              onTap: _openHowToPlay,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 );
@@ -466,40 +537,143 @@ class _HomeScreenState extends State<HomeScreen>
   }
 }
 
+class _ModeCard extends StatelessWidget {
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _ModeCard({
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+        decoration: BoxDecoration(
+          color: AppTheme.bgCard.withValues(alpha: 0.88),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.2),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: accent, size: 21),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: accent.withValues(alpha: 0.9),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FooterBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _FooterBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: AppTheme.bgCard.withValues(alpha: 0.72),
+        foregroundColor: AppTheme.textPrimary,
+        side: BorderSide(color: AppTheme.tileEmptyBorder),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      icon: Icon(icon, size: 17),
+      label: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+      ),
+    );
+  }
+}
+
 class _BadgePill extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
   final String text;
+  final VoidCallback? onTap;
 
   const _BadgePill({
     required this.icon,
     required this.iconColor,
     required this.text,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppTheme.bgCard.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.tileEmptyBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: iconColor, size: 18),
-          const SizedBox(width: 6),
-          Text(
-            text,
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: AppTheme.bgCard.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.tileEmptyBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: iconColor, size: 15),
+            const SizedBox(width: 4),
+            Text(
+              text,
+              style: const TextStyle(
+                color: AppTheme.textPrimary,
+                fontWeight: FontWeight.w800,
+                fontSize: 12.5,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
